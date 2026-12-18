@@ -110,7 +110,7 @@ async def _chat(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--db", default=argparse.SUPPRESS, help="SQLite path (default: ./dispatchvoice.db)")
-    common.add_argument("--llm", default=argparse.SUPPRESS, choices=["mock", "local", "auto", "gemini", "groq"])
+    common.add_argument("--llm", default=argparse.SUPPRESS, choices=["mock", "local", "auto", "gemini", "groq", "openrouter"])
     common.add_argument("--no-memory", action="store_true", default=argparse.SUPPRESS)
     common.add_argument("--no-rag", action="store_true", default=argparse.SUPPRESS)
     p = argparse.ArgumentParser(prog="dispatchvoice", description="DispatchVoice core engine", parents=[common])

@@ -237,6 +237,13 @@ async def run_scenario(
                     entry["audio"] = Path(wav).name
                 if barge_info:
                     entry["barge_in"] = barge_info
+                src = (outcome.raw or {}).get("decision_source")
+                if src:
+                    entry["decision_source"] = src
+                    detail = (outcome.raw or {}).get("decision_detail") or {}
+                    if detail.get("fallback_reason"):
+                        entry["fallback_reason"] = detail["fallback_reason"]
+                    turn_latencies[-1]["decision_source"] = src
                 transcript.append(entry)
                 executed = list(await maybe_await(target.executed_tools()))
                 for chk in turn.checks:
@@ -326,6 +333,20 @@ async def run_benchmark(
         "audio_manifest": audio.manifest if audio else {},
         "results": results,
     }
+
+
+def decision_source_counts(report: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """Per config, how many driver turns were decided by the LLM brain, the rule policy, or a fallback."""
+    out: dict[str, dict[str, int]] = {}
+    for cfg, res in report["results"].items():
+        counts: dict[str, int] = {}
+        for sc in res["scenarios"]:
+            for e in sc.get("transcript", []):
+                src = e.get("decision_source")
+                if src:
+                    counts[src] = counts.get(src, 0) + 1
+        out[cfg] = counts
+    return out
 
 
 # --------------------------------------------------------------------------- reports
@@ -458,6 +479,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-tool-safety", type=float, default=100.0)
     p.add_argument("--scenarios", default="", help="comma-separated scenario ids to run")
     p.add_argument("--export-scenarios", default="", help="write scenarios JSON to this path and exit")
+    p.add_argument(
+        "--suite",
+        default="main",
+        choices=["main", "unusual"],
+        help="main = 24-scenario release suite; unusual = 6 colloquial-phrasing scenarios",
+    )
     return p
 
 
@@ -468,6 +495,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     configs = tuple(c.strip() for c in a.configs.split(",") if c.strip())
     scenarios = SCENARIOS
+    if a.suite == "unusual":
+        from dispatchvoice.eval.unusual import UNUSUAL_SCENARIOS
+
+        scenarios = UNUSUAL_SCENARIOS
     if a.scenarios:
         want = {s.strip() for s in a.scenarios.split(",")}
         scenarios = [s for s in SCENARIOS if s.id in want]
@@ -480,7 +511,15 @@ def main(argv: list[str] | None = None) -> int:
         full = report["results"].get("full") or report["results"][configs[0]]
         gate = evaluate_gate(full["summary"], max_leakage=a.max_leakage, min_success=a.min_success,
                              min_tool_safety=a.min_tool_safety)
+    if a.suite == "unusual":
+        report["suite"] = "dispatchvoice-unusual-phrasing-v1"
+    report["llm"] = a.llm
+    report["decision_sources"] = decision_source_counts(report)
     mp, jp = write_reports(report, Path(a.out), gate)
+    for cfg, counts in report["decision_sources"].items():
+        total = sum(counts.values()) or 1
+        print(f"decision_source [{cfg}]: " + ", ".join(f"{k}={v} ({100 * v / total:.1f}%)" for k, v in sorted(counts.items())))
+    jp.write_text(json.dumps(report, indent=2, default=str))
     print(render_markdown(report, gate))
     print(f"wrote {mp} and {jp}")
     if gate is not None and not gate.passed:

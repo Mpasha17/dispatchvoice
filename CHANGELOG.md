@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- LLM agent brain for `--llm gemini|groq|openrouter`: schema-constrained structured decisions (intent, tool
+  actions, reply) replace reply-only rewording. Harness guards keep confirmation gates, temporal memory and
+  injection refusal. Per-turn `decision_source` telemetry (`llm`, `deterministic`, `deterministic_fallback`).
+- New `--llm openrouter` backend; Groq default model is now `openai/gpt-oss-20b` (the old default was retired).
+- Retry with backoff on HTTP 429 for remote LLMs.
+- `--suite unusual`: 6 colloquial-phrasing scenarios; eval reports count decision sources.
+
 ## 0.2.0
 
 - Streaming voice pipeline: Silero ONNX VAD (with support for h/c and state ONNX exports), endpointing,

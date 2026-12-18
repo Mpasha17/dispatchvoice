@@ -153,3 +153,7 @@ class AgentTurnResponse(BaseModel):
     call_id: str | None = None
     intent: str | None = None
     prefetch_cache_hit: bool = False
+    # who decided this turn: "llm" (remote agentic brain), "deterministic" (rule policy / --llm mock)
+    # or "deterministic_fallback" (remote brain errored, timed out or returned an invalid decision)
+    decision_source: str = "deterministic"
+    decision_detail: dict[str, Any] = Field(default_factory=dict)

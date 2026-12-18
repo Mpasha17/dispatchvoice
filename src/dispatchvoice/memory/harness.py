@@ -333,12 +333,17 @@ class MemoryHarness:
         call_id: str | None,
         turn_id: str | None,
         extra_ops: list[FactOp] | None = None,
+        skip_keys: set[tuple[str, str]] | None = None,
     ) -> list[MemoryWrite]:
         if not self.memory_enabled:
             return []
         ops = extract_ops_rules(driver_text)
         if extra_ops:
             ops = ops + extra_ops
+        if skip_keys:
+            # the LLM brain already wrote these (category, key) facts this turn; don't let regex
+            # extraction overwrite them (e.g. "quarter to five" misread by rules as 5:00 PM)
+            ops = [o for o in ops if (o.category, o.key) not in skip_keys]
         return self.apply_ops(ops, driver_id, load_id, call_id, turn_id)
 
     def consolidate_turn_async(
@@ -349,6 +354,7 @@ class MemoryHarness:
         call_id: str | None,
         turn_id: str | None,
         use_llm: bool = False,
+        skip_keys: set[tuple[str, str]] | None = None,
     ) -> asyncio.Task:
         """Schedule background extraction + writes AFTER the reply is emitted. Never blocks the voice path."""
 
@@ -358,7 +364,9 @@ class MemoryHarness:
                 llm_ops = await extract_ops_llm(driver_text, self.llm)
                 rule_keys = {(o.category, o.key) for o in extract_ops_rules(driver_text)}
                 extra = [o for o in llm_ops if (o.category, o.key) not in rule_keys and o.op == "upsert"]
-            return await asyncio.to_thread(self.consolidate_turn, driver_text, driver_id, load_id, call_id, turn_id, extra)
+            return await asyncio.to_thread(
+                self.consolidate_turn, driver_text, driver_id, load_id, call_id, turn_id, extra, skip_keys
+            )
 
         task = asyncio.ensure_future(_run())
         self._bg_tasks.add(task)

@@ -392,16 +392,25 @@ class DispatchSession:
             rag_hits_for_reply = rag_hits
 
         tp = time.perf_counter()
-        reply, tool_calls, intent, used_mem = self._policy(text, wm, mem_hits, rag_hits_for_reply)
+        decision_source = "deterministic"
+        decision_detail: dict[str, Any] = {}
+        skip_keys: set[tuple[str, str]] | None = None
+        brain_used = False
+        if getattr(self.llm, "is_remote", False) and not INJECTION_RE.search(text):
+            outcome = await self._brain_turn(text, wm, rag_hits_for_reply, lat)
+            if outcome is not None:
+                reply, tool_calls, intent, skip_keys = outcome.reply, outcome.tools, outcome.intent, outcome.touched
+                decision_source, brain_used = "llm", True
+                decision_detail = {"actions": outcome.actions, "notes": outcome.notes, "cited_sections": outcome.cited}
+            else:
+                decision_source = "deterministic_fallback"
+                decision_detail = {"fallback_reason": str(lat.pop("_brain_error", "unknown"))}
+        if not brain_used:
+            reply, tool_calls, intent, used_mem = self._policy(text, wm, mem_hits, rag_hits_for_reply)
+        else:
+            used_mem = None
         lat["policy_tools"] = (time.perf_counter() - tp) * 1000
-
-        tl = time.perf_counter()
-        # Confirmation prompts/outcomes are safety-critical wording: always use the deterministic text.
-        if getattr(self.llm, "is_remote", False) and intent not in CONFIRM_INTENTS and wm.pending_confirmation is None:
-            llm_reply = await self._llm_reply(text, wm, reply, tool_calls, mem_hits, rag_hits_for_reply)
-            if llm_reply:
-                reply = llm_reply
-        lat["llm"] = (time.perf_counter() - tl) * 1000
+        lat.setdefault("llm", 0.0)
 
         agent_turn_id = self.harness.episodic.add_turn(wm.call_id, "agent", reply, reply)
         wm.add_agent_turn(agent_turn_id, reply)
@@ -411,7 +420,13 @@ class DispatchSession:
         writes_task = None
         if self.memory_enabled:
             writes_task = self.harness.consolidate_turn_async(
-                text, wm.driver_id, wm.load_id, wm.call_id, driver_turn_id, use_llm=self.use_llm_extraction
+                text,
+                wm.driver_id,
+                wm.load_id,
+                wm.call_id,
+                driver_turn_id,
+                use_llm=self.use_llm_extraction,
+                skip_keys=skip_keys,
             )
             self._pending_tasks.append(writes_task)
         lat["consolidation_scheduled"] = (time.perf_counter() - tc) * 1000
@@ -421,7 +436,11 @@ class DispatchSession:
             reply_text=reply,
             tool_calls=tool_calls,
             memory_hits=used_mem if used_mem is not None else mem_hits,
-            rag_hits=rag_hits_for_reply if intent in ("kb_question",) or self._is_kb_question(text) else [],
+            rag_hits=(
+                rag_hits_for_reply
+                if intent in ("kb_question",) or self._is_kb_question(text) or (brain_used and decision_detail.get("cited_sections"))
+                else []
+            ),
             memory_writes=[],
             latency_breakdown_ms={k: round(v, 2) for k, v in lat.items()},
             caller_profile_tokens=wm.caller_profile_tokens,
@@ -430,6 +449,8 @@ class DispatchSession:
             call_id=wm.call_id,
             intent=intent,
             prefetch_cache_hit=cache_hit,
+            decision_source=decision_source,
+            decision_detail=decision_detail,
         )
         if writes_task is not None:
             self._writes_tasks[id(resp)] = writes_task
@@ -855,6 +876,35 @@ class DispatchSession:
             r = res.result or {}
             return f"Done, logged {r.get('minutes')} minutes of detention on {res.args.get('load_id')}."
         return "Done."
+
+    # ------------------------------------------------------------------ agentic LLM brain
+    async def _brain_turn(
+        self, text: str, wm: WorkingMemory, rag_hits: list[RAGChunk], lat: dict[str, Any]
+    ) -> Any:
+        """Ask the remote LLM for a structured decision and apply it through the harness guards.
+
+        Returns None (and stores the reason in lat["_brain_error"]) when the API errors, times out or
+        returns an invalid decision, so the caller can fall back to the deterministic policy.
+        """
+        from dispatchvoice.agent import brain
+
+        tl = time.perf_counter()
+        try:
+            context = brain.build_context(self, text, wm, rag_hits)
+            raw = await asyncio.wait_for(
+                self.llm.decide(context, system=brain.BRAIN_SYSTEM_PROMPT, temperature=0.2),  # type: ignore[attr-defined]
+                timeout=float(os.environ.get("DISPATCHVOICE_BRAIN_TIMEOUT_S", "8")),
+            )
+            decision = brain.parse_decision(raw)
+        except Exception as e:  # network, timeout, rate limit, bad JSON
+            lat["llm"] = (time.perf_counter() - tl) * 1000
+            lat["_brain_error"] = f"{type(e).__name__}: {str(e)[:160]}"
+            return None
+        lat["llm"] = (time.perf_counter() - tl) * 1000
+        out = brain.execute_decision(self, decision, text, wm)
+        out.actions = [a.get("tool") for a in decision.actions]  # type: ignore[attr-defined]
+        out.cited = decision.cited_sections  # type: ignore[attr-defined]
+        return out
 
     # ------------------------------------------------------------------ remote LLM
     async def _llm_reply(

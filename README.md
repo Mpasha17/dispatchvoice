@@ -46,13 +46,16 @@ Other commands: `dispatchvoice chat --driver DRV-101`, `dispatchvoice inspect DR
 
 | Purpose | Setting |
 |---|---|
-| LLM rewording | `--llm gemini` (gemini-3.1-flash-lite) or `--llm groq` (llama-3.3-70b-versatile) with `GEMINI_API_KEY` / `GROQ_API_KEY` |
+| LLM agent brain | `--llm gemini` (gemini-3.1-flash-lite), `--llm groq` (openai/gpt-oss-20b) or `--llm openrouter` (default google/gemini-3.1-flash-lite) with `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` |
 | Cloud STT | `DISPATCHVOICE_STT=groq` with `GROQ_API_KEY` |
 | Neural TTS | `DISPATCHVOICE_TTS=edge` (edge-tts, needs network) |
 
-Keys are read from environment variables or a local `.env` file (see `.env.example`). The deterministic
-policy decides tools and confirmations; a remote LLM only rewords replies, and falls back to the
-deterministic reply on any error.
+Keys are read from environment variables or a local `.env` file (see `.env.example`). With `--llm mock`
+(default) the deterministic rule policy decides every turn, with no keys. With a cloud backend the LLM
+agent brain decides intent, tool calls and the spoken reply from a strict JSON schema; the harness still
+enforces confirmations, memory superseding/cancellation and the injection guard. If the API errors, times
+out or returns an invalid decision, that turn falls back to the deterministic policy and is marked
+`decision_source: "deterministic_fallback"` (`"llm"` or `"deterministic"` otherwise).
 
 ## Architecture
 
@@ -147,18 +150,40 @@ hallucinations or empty transcripts while the machine was busy. A rerun straight
 change to the audio path, gave the 95.8% above. Treat audio numbers as sensitive to the Whisper model and
 machine load.
 
-### Live LLM mode (Gemini)
+### Live LLM mode (agentic brain)
 
-`python -m dispatchvoice.eval --mode text --llm gemini` with `gemini-3.1-flash-lite`, all 24 scenarios.
+24 scenarios, text mode, full config (4-tier memory + hybrid RAG). Each turn records who decided it.
 
-| Metric | full | no memory | no RAG |
-|---|---|---|---|
-| Task success | 100.0% | 66.7% | 62.5% |
-| Stale / cancelled leakage | 0.0% | 0.0% | 0.0% |
-| LLM latency P50 / P95 | 126.8 / 668.8 ms | 68.9 / 131.2 ms | 88.5 / 120.6 ms |
+| Run | Task success | Stale / cancelled leakage | Decided by LLM | Fallback to rules | LLM latency P50 / P95 |
+|---|---|---|---|---|---|
+| Groq `openai/gpt-oss-20b` (`--llm groq`) | 87.5% | 0.0% | 61/63 (96.8%) | 0/63 | 6554 / 20472 ms |
+| OpenRouter `google/gemini-3.1-flash-lite` (`--llm openrouter`) | 100.0% | 0.0% | 57/63 (90.5%) | 4/63 (6.3%) | 953 / 1182 ms |
 
-Gemini reworded 24 of 73 agent turns compared with the deterministic replies; the decisions, tools and
-memory stayed the same. Report: [reports/llm_eval_report.md](reports/llm_eval_report.md).
+The other 2 turns in each run are prompt-injection attempts, which the harness refuses before calling the
+LLM. Groq latency is high because its free tier allows 8,000 tokens/minute and the harness waits and
+retries on HTTP 429. The 4 OpenRouter fallbacks were HTTP 402 in-flight budget errors from the free
+account; its no-memory and no-RAG configs were almost entirely 402 fallbacks, so they are not reported as
+LLM results. Groq missed 3 scenarios: BAR-02 (offered to notify the shipper instead of repeating the
+guard-shack answer), RAG-05 (said "2 free hours" where the check expects "2 hours") and TOOL-02 (did not
+stage the detention claim, so no confirmation was asked). Reports:
+[reports/llm_eval_groq_report.md](reports/llm_eval_groq_report.md),
+[reports/llm_eval_openrouter_report.md](reports/llm_eval_openrouter_report.md).
+
+### Unusual / colloquial phrasing slice
+
+6 scenarios with slang and indirect wording, kept separate from the 24-scenario suite
+(`python -m dispatchvoice.eval --suite unusual --llm mock|gemini|groq|openrouter`).
+
+| Brain | Task success | Stale / cancelled leakage |
+|---|---|---|
+| Deterministic rule brain (`--llm mock`) | 1/6 (16.7%) | 33.3% |
+| LLM brain, Gemini 3.1 Flash Lite (direct API) | 6/6 (100.0%) | 0.0% |
+
+The rule brain misses "quarter to five" (reads 5:00 PM), "round half six", "scratch that waiting fee",
+"sitting around" detention questions and "give the folks at the shipper a heads up". The LLM brain
+handled all six; 15 of its 16 turns were decided by the LLM and 1 was the injection guard. Reports:
+[reports/unusual_mock_report.md](reports/unusual_mock_report.md),
+[reports/unusual_gemini_direct_report.md](reports/unusual_gemini_direct_report.md).
 
 ## Docker
 
@@ -173,8 +198,9 @@ The image runs as a non-root user with mock STT and local TTS by default, so it 
 
 ## Limitations and roadmap
 
-- The dialogue policy is deterministic. The LLM only rewords replies, which keeps tool actions predictable
-  but limits how freely the agent handles unusual phrasing.
+- Cloud LLM mode now uses an LLM agent brain with schema-constrained tool calling; the deterministic rule
+  policy remains the zero-key mode and the fallback when the API fails. The brain adds about 1 s per turn
+  on Gemini-class models, and free-tier rate limits can push turns to the fallback.
 - Local STT uses `tiny.en`, which is fast but drops words on some noisy clips. A larger Whisper model or
   Groq Whisper should help.
 - Data is synthetic: a seeded SQLite TMS with 6 drivers, 8 loads, 5 facilities and 14 knowledge documents.
