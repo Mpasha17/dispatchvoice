@@ -10,27 +10,24 @@ from typing import Any, Protocol
 
 import httpx
 
-SECRET_FILES = ["/home/box/.secrets/crashlab.env"]
 
-
-def load_secret_env() -> None:
-    """Load API keys from the box secrets files into os.environ if not already set. Never logs values."""
-    for fp in SECRET_FILES:
-        p = Path(fp)
-        if not p.exists():
-            continue
-        try:
-            for line in p.read_text().splitlines():
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                k = k.replace("export ", "").strip()
-                v = v.strip().strip('"').strip("'")
-                if k in ("GEMINI_API_KEY", "GROQ_API_KEY") and not os.environ.get(k):
-                    os.environ[k] = v
-        except OSError:
-            pass
+def load_dotenv(path: str | Path = ".env") -> None:
+    """Load GEMINI_API_KEY / GROQ_API_KEY from a local .env file if they are not already set. Never logs values."""
+    p = Path(path)
+    if not p.is_file():
+        return
+    try:
+        for line in p.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.replace("export ", "").strip()
+            v = v.strip().strip('"').strip("'")
+            if k in ("GEMINI_API_KEY", "GROQ_API_KEY") and not os.environ.get(k):
+                os.environ[k] = v
+    except OSError:
+        pass
 
 
 class LLMBackend(Protocol):
@@ -56,7 +53,7 @@ class GeminiLLM:
     is_remote = True
 
     def __init__(self, model: str | None = None, timeout: float = 8.0):
-        load_secret_env()
+        load_dotenv()
         self.model = model or os.environ.get("DISPATCHVOICE_GEMINI_MODEL", "gemini-3.1-flash-lite")
         self.timeout = timeout
         self._client = httpx.AsyncClient(timeout=timeout)
@@ -87,7 +84,7 @@ class GroqLLM:
     is_remote = True
 
     def __init__(self, model: str | None = None, timeout: float = 8.0):
-        load_secret_env()
+        load_dotenv()
         self.model = model or os.environ.get("DISPATCHVOICE_GROQ_MODEL", "llama-3.3-70b-versatile")
         self.timeout = timeout
         self._client = httpx.AsyncClient(timeout=timeout)
@@ -118,7 +115,7 @@ def get_llm(backend: str | None = None, model: str | None = None) -> LLMBackend:
     """Pick a backend. 'auto' uses gemini if a key exists, else groq, else mock."""
     backend = (backend or os.environ.get("DISPATCHVOICE_LLM", "auto")).lower()
     if backend == "auto":
-        load_secret_env()
+        load_dotenv()
         if os.environ.get("GEMINI_API_KEY"):
             backend = "gemini"
         elif os.environ.get("GROQ_API_KEY"):

@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DispatchVoice · Driver Check-Call Console</title>
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #111827; --panel2: #0f1623; --line: #1f2937; --line2: #2b3648;
+    --text: #e5e7eb; --muted: #8b98ad; --accent: #f59e0b; --accent2: #38bdf8;
+    --ok: #34d399; --bad: #f87171; --warn: #fbbf24; --violet: #a78bfa;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #0f172a, #0b0f17); }
+  .logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 18px;
+    background: linear-gradient(135deg, #f59e0b, #ef4444); }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  .spacer { flex: 1; }
+  .badge { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); }
+  .badge.on { color: var(--ok); border-color: #14532d; background: #052e1a55; }
+  .badge.off { color: var(--muted); }
+  main { display: grid; grid-template-columns: 320px minmax(380px, 1fr) 400px; gap: 14px; padding: 14px;
+    height: calc(100% - 60px); }
+  @media (max-width: 1180px) { main { grid-template-columns: 1fr; height: auto; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .panel h2 { margin: 0; padding: 12px 14px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+  .body { padding: 14px; overflow: auto; min-height: 0; }
+  label { display: block; font-size: 11px; color: var(--muted); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .6px; }
+  select, input[type=text], textarea { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line2);
+    border-radius: 9px; padding: 8px 10px; font: inherit; outline: none; }
+  select:focus, input:focus, textarea:focus { border-color: var(--accent2); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  button { cursor: pointer; border: 1px solid var(--line2); background: #1a2333; color: var(--text);
+    border-radius: 9px; padding: 9px 12px; font: inherit; font-weight: 600; transition: .15s; }
+  button:hover:not(:disabled) { border-color: #3b4a63; background: #202b3f; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, #16a34a, #15803d); border-color: #166534; }
+  button.danger { background: linear-gradient(135deg, #dc2626, #b91c1c); border-color: #991b1b; }
+  button.warn { background: #3b2a08; border-color: #92400e; color: #fcd34d; }
+  button.small { padding: 5px 9px; font-size: 12px; font-weight: 500; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+  .card .k { color: var(--muted); font-size: 11px; }
+  .card .v { font-weight: 600; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  canvas#wave { width: 100%; height: 84px; background: #070b12; border: 1px solid var(--line); border-radius: 10px; margin-top: 12px; }
+  .vadpill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 10px; border-radius: 999px;
+    border: 1px solid var(--line2); color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #475569; }
+  .vadpill.speech .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .vadpill.pause .dot { background: var(--warn); }
+  .vadpill.agent_speaking .dot { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); }
+  .vadpill.barge .dot { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .presets button { font-size: 12px; font-weight: 500; padding: 5px 9px; border-radius: 999px; }
+  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
+  .switch { position: relative; width: 42px; height: 24px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: #374151; border-radius: 999px; transition: .2s; cursor: pointer; }
+  .slider:before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + .slider { background: #16a34a; }
+  .switch input:checked + .slider:before { transform: translateX(18px); }
+  /* transcript */
+  .latency { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line2); color: var(--muted); }
+  .pill b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .pill.hot b { color: var(--accent); }
+  #transcript { flex: 1; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 86%; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); }
+  .msg .who { font-size: 11px; color: var(--muted); margin-bottom: 3px; display: flex; gap: 8px; }
+  .msg.driver { align-self: flex-end; background: #172554; border-color: #1e3a8a; border-bottom-right-radius: 4px; }
+  .msg.agent { align-self: flex-start; background: #1c1917; border-color: #44403c; border-bottom-left-radius: 4px; }
+  .msg.partial { opacity: .65; font-style: italic; }
+  .msg .cut { text-decoration: line-through; color: #9ca3af; opacity: .8; }
+  .msg .tag { font-size: 10px; padding: 1px 6px; border-radius: 6px; background: #7f1d1d55; color: #fca5a5; border: 1px solid #7f1d1d; }
+  .sys { align-self: center; font-size: 12px; color: var(--muted); }
+  .banner { align-self: stretch; font-size: 12.5px; padding: 8px 12px; border-radius: 10px; background: #052e2b; border: 1px solid #115e59; color: #99f6e4; }
+  .banner.bi { background: #3b0a0a; border-color: #7f1d1d; color: #fecaca; }
+  .composer { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  /* inspector */
+  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 10px 6px; border-bottom: 2px solid transparent; }
+  .tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .fact { position: relative; padding: 8px 10px 8px 26px; border-left: 2px solid var(--line2); margin-left: 8px; }
+  .fact:before { content: ""; position: absolute; left: -6px; top: 13px; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+  .fact.superseded:before { background: #6b7280; }
+  .fact.cancelled:before { background: var(--bad); }
+  .fact .key { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .fact .val { font-weight: 600; }
+  .fact.superseded .val, .fact.cancelled .val { text-decoration: line-through; color: #9ca3af; font-weight: 500; }
+  .fact .meta { font-size: 11px; color: var(--muted); }
+  .fact .link { color: var(--accent2); }
+  .status { font-size: 10px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line2); margin-left: 6px; }
+  .status.active { color: var(--ok); border-color: #14532d; }
+  .status.superseded { color: #d1d5db; }
+  .status.cancelled { color: var(--bad); border-color: #7f1d1d; }
+  .hit { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+  .hit .t { font-weight: 600; }
+  .hit .s { font-size: 11px; color: var(--violet); }
+  .hit .scores { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .hit .scores span { font-size: 11px; padding: 1px 7px; border-radius: 6px; background: #1e1b4b; color: #c7d2fe; }
+  .cite { font-size: 11px; color: var(--accent); margin-top: 4px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+  .upload { margin-top: 12px; border-top: 1px dashed var(--line2); padding-top: 10px; }
+  .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🚚</div>
+  <div>
+    <h1>DispatchVoice</h1>
+    <div class="sub">Hands-free driver check-call agent · temporal memory + hybrid RAG</div>
+  </div>
+  <div class="spacer"></div>
+  <span id="connBadge" class="badge off">disconnected</span>
+  <span id="engineBadge" class="badge">engine: …</span>
+  <span id="sttBadge" class="badge">stt: …</span>
+  <span id="vadBadge" class="badge">vad: …</span>
+</header>
+
+<main>
+  <!-- LEFT: call console -->
+  <section class="panel" id="consolePanel">
+    <h2>Active Call Console</h2>
+    <div class="body">
+      <label for="driverSel">Driver</label>
+      <select id="driverSel"></select>
+      <label for="loadSel">Load</label>
+      <select id="loadSel"></select>
+      <div class="card" id="loadCard"><div class="muted">Select a driver to see load details.</div></div>
+
+      <label for="voiceSel">Agent voice</label>
+      <select id="voiceSel">
+        <option value="en-US-AndrewNeural">Andrew (US)</option>
+        <option value="en-US-AvaNeural">Ava (US)</option>
+        <option value="en-US-GuyNeural">Guy (US)</option>
+        <option value="en-IN-NeerjaNeural">Neerja (India)</option>
+        <option value="en-IN-PrabhatNeural">Prabhat (India)</option>
+      </select>
+
+      <div class="btns">
+        <button id="startBtn" class="primary">Start Call</button>
+        <button id="hangBtn" class="danger" disabled>Hang Up</button>
+      </div>
+      <div class="btns">
+        <button id="micBtn" disabled>🎙 Enable Mic</button>
+        <button id="interruptBtn" class="warn" disabled>✋ Interrupt</button>
+      </div>
+      <label class="toggle" style="padding-bottom:0"><span>Auto barge-in when I speak over the agent</span>
+        <span class="switch"><input type="checkbox" id="autoBarge" checked /><span class="slider"></span></span></label>
+
+      <canvas id="wave" width="600" height="168"></canvas>
+      <div class="row" style="margin-top:8px; justify-content:space-between">
+        <span id="vadPill" class="vadpill"><span class="dot"></span><span id="vadText">idle</span></span>
+        <span class="muted" id="micState" style="font-size:12px">mic off</span>
+      </div>
+
+      <label>Quick driver lines (no mic needed)</label>
+      <div class="presets" id="presets"></div>
+
+      <div class="upload">
+        <label for="kbFile">Upload facility guide / SOP to RAG</label>
+        <input type="file" id="kbFile" accept=".md,.txt,.pdf" style="font-size:12px" />
+        <div class="row" style="margin-top:6px"><button id="kbBtn" class="small">Ingest document</button><span id="kbMsg" class="muted" style="font-size:12px"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MIDDLE: transcript -->
+  <section class="panel" id="transcriptPanel">
+    <h2>Live Transcript <span class="spacer" style="flex:1"></span><span id="callTimer" class="mono muted" style="text-transform:none;letter-spacing:0">00:00</span></h2>
+    <div class="latency" id="latencyBar">
+      <span class="pill hot">TTFA <b id="m_ttfa">–</b></span>
+      <span class="pill">Endpoint silence <b id="m_vad">–</b></span>
+      <span class="pill">STT <b id="m_stt">–</b></span>
+      <span class="pill">Memory+RAG <b id="m_mem">–</b></span>
+      <span class="pill">LLM <b id="m_llm">–</b></span>
+      <span class="pill">TTS first chunk <b id="m_tts">–</b></span>
+      <span class="pill">Barge-in stop <b id="m_bi">–</b></span>
+    </div>
+    <div id="transcript"><div class="sys">Press <b>Start Call</b> to begin a check call. Use the mic, type a line, or click a quick driver line.</div></div>
+    <form class="composer" id="textForm">
+      <input type="text" id="textInput" placeholder="Type what the driver says…" autocomplete="off" />
+      <button type="submit" id="sendBtn">Send</button>
+    </form>
+  </section>
+
+  <!-- RIGHT: inspector -->
+  <section class="panel" id="inspectorPanel">
+    <h2>Live Memory &amp; RAG Inspector</h2>
+    <div style="padding: 6px 14px; border-bottom: 1px solid var(--line)">
+      <div class="toggle"><span>Memory <span class="muted" id="memState"></span></span>
+        <span class="switch"><input type="checkbox" id="memToggle" checked /><span class="slider"></span></span></div>
+      <div class="toggle"><span>Hybrid RAG <span class="muted" id="ragState"></span></span>
+        <span class="switch"><input type="checkbox" id="ragToggle" checked /><span class="slider"></span></span></div>
+    </div>
+    <div class="tabs">
+      <button data-tab="memory" class="active">Memory Facts</button>
+      <button data-tab="rag">RAG Grounding</button>
+      <button data-tab="episodes">Calls &amp; Prefs</button>
+    </div>
+    <div class="body">
+      <div class="tab active" id="tab-memory">
+        <div class="muted" style="font-size:12px;margin-bottom:6px">ACTIVE</div>
+        <div id="factsActive"><div class="empty">No active facts yet.</div></div>
+        <div class="muted" style="font-size:12px;margin:12px 0 6px">SUPERSEDED / CANCELLED HISTORY</div>
+        <div id="factsHistory"><div class="empty">Nothing superseded yet. Change an ETA to see the old one crossed out and linked to the new one.</div></div>
+      </div>
+      <div class="tab" id="tab-rag"><div id="ragHits"><div class="empty">Ask about a gate, dock, detention or lumper fee to see grounded passages.</div></div></div>
+      <div class="tab" id="tab-episodes">
+        <div class="muted" style="font-size:12px;margin-bottom:6px">EPISODIC CALL HISTORY</div>
+        <div id="episodes"><div class="empty">No calls yet.</div></div>
+        <div class="muted" style="font-size:12px;margin:12px 0 6px">DRIVER PREFERENCES</div>
+        <div id="prefs"><div class="empty">No preferences learned yet.</div></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const PRESETS = [
+    "Yes, still on track.",
+    "I'm stuck at the dock, my ETA is now 5 PM.",
+    "I'll reach by 4:30 PM.",
+    "Which gate do I check in at?",
+    "I've been waiting two hours, do I get detention pay?",
+    "Do I need to pay a lumper fee?",
+    "My truck broke down, I can't make it.",
+    "That's all, thanks.",
+  ];
+
+  // ------------------------------------------------------------ state
+  let ws = null, driverId = null, inCall = false;
+  let drivers = [], loads = [];
+  let audioCtx = null, micStream = null, micNode = null, micSrc = null, micOn = false;
+  let playCtx = null, playSources = [], play = null; // play: {replyId, startAt, chunks:[], totalMs, done}
+  let pendingChunkMeta = null, agentAudible = false, lastProgressSent = 0;
+  let currentAgentMsg = null, partialMsg = null;
+  let micSpeechRun = 0, callStart = null, timerInt = null;
+  const levels = new Array(120).fill(0);
+
+  // ------------------------------------------------------------ helpers
+  function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function fmtMs(v) { return (v === null || v === undefined) ? "–" : (v >= 1000 ? (v / 1000).toFixed(2) + " s" : Math.round(v) + " ms"); }
+  function scrollBottom() { const t = $("transcript"); t.scrollTop = t.scrollHeight; }
+
+  function addMsg(role, text, opts = {}) {
+    const d = document.createElement("div");
+    d.className = "msg " + role + (opts.partial ? " partial" : "");
+    const who = role === "driver" ? "Driver" : "DispatchVoice";
+    d.innerHTML = `<div class="who"><span>${who}</span>${opts.partial ? "<span>typing…</span>" : ""}</div><div class="txt">${esc(text)}</div>`;
+    $("transcript").appendChild(d); scrollBottom();
+    return d;
+  }
+  function addSys(text, cls = "sys") {
+    const d = document.createElement("div"); d.className = cls; d.innerHTML = text;
+    $("transcript").appendChild(d); scrollBottom(); return d;
+  }
+
+  // ------------------------------------------------------------ audio out
+  function ensurePlayCtx() {
+    if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (playCtx.state === "suspended") playCtx.resume();
+    return playCtx;
+  }
+  function playedMs() {
+    if (!play || !playCtx) return 0;
+    return Math.max(0, Math.min((playCtx.currentTime - play.startAt) * 1000, play.totalMs || Infinity));
+  }
+  function enqueuePcm(meta, buf) {
+    const ctx = ensurePlayCtx();
+    const i16 = new Int16Array(buf);
+    const f32 = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    const sr = meta.sample_rate || 16000;
+    const ab = ctx.createBuffer(1, f32.length, sr);
+    ab.copyToChannel(f32, 0);
+    if (!play || play.replyId !== meta.reply_id) {
+      stopPlayback(false);
+      play = { replyId: meta.reply_id, startAt: ctx.currentTime + 0.06, totalMs: 0, done: false };
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = ab; src.connect(ctx.destination);
+    const when = Math.max(play.startAt + (meta.start_ms || 0) / 1000, ctx.currentTime + 0.005);
+    src.start(when);
+    playSources.push(src);
+    play.totalMs = Math.max(play.totalMs, (meta.start_ms || 0) + (meta.duration_ms || (f32.length / sr * 1000)));
+    agentAudible = true;
+    $("interruptBtn").disabled = false;
+    const rid = meta.reply_id;
+    src.onended = () => {
+      if (play && play.replyId === rid && play.done && playedMs() >= play.totalMs - 30) {
+        agentAudible = false; $("interruptBtn").disabled = true;
+        send({ type: "playback_done", reply_id: rid });
+      }
+    };
+  }
+  function stopPlayback(notifyDone = false) {
+    for (const s of playSources) { try { s.onended = null; s.stop(); } catch (e) {} }
+    playSources = [];
+    agentAudible = false;
+    $("interruptBtn").disabled = true;
+    if (notifyDone && play) send({ type: "playback_done", reply_id: play.replyId });
+    play = null;
+  }
+  function interrupt(reason) {
+    if (!agentAudible && !play) return;
+    const pm = playedMs();
+    const rid = play ? play.replyId : null;
+    stopPlayback(false);
+    send({ type: "playback_progress", played_ms: pm, reply_id: rid });
+    send({ type: "barge_in", played_ms: pm, reply_id: rid, reason });
+    setVad("barge", "barge-in");
+  }
+  setInterval(() => {
+    if (agentAudible && play && ws && ws.readyState === 1) {
+      const now = performance.now();
+      if (now - lastProgressSent > 200) { lastProgressSent = now; send({ type: "playback_progress", played_ms: playedMs(), reply_id: play.replyId }); }
+    }
+  }, 200);
+
+  // ------------------------------------------------------------ microphone
+  const WORKLET = `
+  class Cap extends AudioWorkletProcessor {
+    constructor() { super(); this.ratio = sampleRate / 16000; this.buf = []; this.pos = 0; this.out = []; }
+    process(inputs) {
+      const ch = inputs[0][0]; if (!ch) return true;
+      for (let i = 0; i < ch.length; i++) this.buf.push(ch[i]);
+      while (this.pos + this.ratio <= this.buf.length) {
+        const i0 = Math.floor(this.pos), i1 = Math.min(i0 + 1, this.buf.length - 1);
+        const frac = this.pos - i0;
+        this.out.push(this.buf[i0] * (1 - frac) + this.buf[i1] * frac);
+        this.pos += this.ratio;
+        if (this.out.length >= 512) {
+          const pcm = new Int16Array(512); let e = 0;
+          for (let k = 0; k < 512; k++) { const v = Math.max(-1, Math.min(1, this.out[k])); pcm[k] = v < 0 ? v * 32768 : v * 32767; e += v * v; }
+          this.port.postMessage({ pcm: pcm.buffer, rms: Math.sqrt(e / 512) }, [pcm.buffer]);
+          this.out = this.out.slice(512);
+        }
+      }
+      const keep = Math.floor(this.pos); this.buf = this.buf.slice(keep); this.pos -= keep;
+      return true;
+    }
+  }
+  registerProcessor("dv-capture", Cap);`;
+
+  async function enableMic() {
+    if (micOn) { disableMic(); return; }
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      addSys("Microphone unavailable: " + esc(e.message) + ". You can still use text or quick lines.");
+      return;
+    }
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+    await audioCtx.audioWorklet.addModule(url);
+    micSrc = audioCtx.createMediaStreamSource(micStream);
+    micNode = new AudioWorkletNode(audioCtx, "dv-capture");
+    micNode.port.onmessage = (ev) => {
+      const { pcm, rms } = ev.data;
+      pushLevel(rms);
+      if (ws && ws.readyState === 1 && inCall) ws.send(pcm);
+      // client-side barge-in: driver talks over agent playback
+      if ($("autoBarge").checked && agentAudible && rms > 0.045) {
+        micSpeechRun++;
+        if (micSpeechRun >= 6) { micSpeechRun = 0; interrupt("mic"); }
+      } else micSpeechRun = 0;
+    };
+    micSrc.connect(micNode);
+    const mute = audioCtx.createGain(); mute.gain.value = 0; micNode.connect(mute); mute.connect(audioCtx.destination);
+    micOn = true; $("micBtn").textContent = "🎙 Mic On"; $("micState").textContent = "mic streaming 16 kHz";
+  }
+  function disableMic() {
+    try { micNode && micNode.disconnect(); micSrc && micSrc.disconnect(); } catch (e) {}
+    if (micStream) micStream.getTracks().forEach((t) => t.stop());
+    if (audioCtx) audioCtx.close();
+    micOn = false; $("micBtn").textContent = "🎙 Enable Mic"; $("micState").textContent = "mic off";
+  }
+
+  // ------------------------------------------------------------ waveform
+  const canvas = $("wave"), g = canvas.getContext("2d");
+  let vadState = "idle";
+  function pushLevel(rms) { levels.push(rms); if (levels.length > 120) levels.shift(); }
+  function drawWave() {
+    const w = canvas.width, h = canvas.height;
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = "#070b12"; g.fillRect(0, 0, w, h);
+    const color = vadState === "speech" ? "#34d399" : vadState === "barge" ? "#f87171" : agentAudible ? "#38bdf8" : "#475569";
+    const bw = w / levels.length;
+    levels.forEach((v, i) => {
+      const bh = Math.max(2, Math.min(1, v * 6) * (h - 10));
+      g.fillStyle = color; g.fillRect(i * bw + 1, (h - bh) / 2, bw - 2, bh);
+    });
+    if (agentAudible && play) {
+      const p = play.totalMs ? playedMs() / play.totalMs : 0;
+      g.fillStyle = "#38bdf855"; g.fillRect(0, h - 4, w * Math.min(1, p), 4);
+    }
+    requestAnimationFrame(drawWave);
+  }
+  drawWave();
+  function setVad(state, label) {
+    vadState = state;
+    const p = $("vadPill"); p.className = "vadpill " + state;
+    $("vadText").textContent = label || state.replace("_", " ");
+  }
+
+  // ------------------------------------------------------------ websocket
+  function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+  function connect(did) {
+    return new Promise((resolve, reject) => {
+      if (ws && ws.readyState === 1 && driverId === did) return resolve();
+      if (ws) try { ws.close(); } catch (e) {}
+      driverId = did;
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/call/${encodeURIComponent(did)}`);
+      ws.binaryType = "arraybuffer";
+      ws.onopen = () => { $("connBadge").textContent = "connected"; $("connBadge").className = "badge on"; resolve(); };
+      ws.onerror = (e) => reject(e);
+      ws.onclose = () => { $("connBadge").textContent = "disconnected"; $("connBadge").className = "badge off"; setCallUi(false); };
+      ws.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) {
+          if (pendingChunkMeta) { enqueuePcm(pendingChunkMeta, ev.data); pendingChunkMeta = null; }
+          return;
+        }
+        let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        handleEvent(m);
+      };
+    });
+  }
+
+  function handleEvent(m) {
+    switch (m.type) {
+      case "hello":
+        $("engineBadge").textContent = "engine: " + m.engine;
+        $("sttBadge").textContent = "stt: " + m.stt;
+        $("vadBadge").textContent = "vad: " + m.vad;
+        break;
+      case "call_started":
+        setCallUi(true); addSys("Call connected · STT " + esc(m.stt) + " · TTS " + esc(m.tts) + " · VAD " + esc(m.vad));
+        break;
+      case "vad_state":
+        if (!m.heartbeat) {
+          if (m.state === "speech") { setVad("speech", "driver speaking"); if (!partialMsg) {} }
+          else if (m.state === "pause") setVad("pause", "pause (waiting)");
+          else if (m.state === "agent_speaking") setVad("agent_speaking", "agent speaking");
+          else setVad("silence", "listening");
+        }
+        if (typeof m.level === "number" && !micOn) pushLevel(m.level);
+        break;
+      case "partial_transcript":
+        if (!partialMsg) partialMsg = addMsg("driver", m.text, { partial: true });
+        else partialMsg.querySelector(".txt").textContent = m.text;
+        scrollBottom();
+        break;
+      case "final_transcript":
+        if (partialMsg) { partialMsg.remove(); partialMsg = null; }
+        addMsg("driver", m.text);
+        break;
+      case "agent_reply":
+        currentAgentMsg = addMsg("agent", m.spoken_text || m.text);
+        currentAgentMsg.dataset.replyId = m.reply_id;
+        if (m.text && m.spoken_text && m.text !== m.spoken_text) {
+          const c = document.createElement("div"); c.className = "cite";
+          const cites = m.text.match(/\[[^\]]+\]/g); if (cites) c.textContent = cites.join(" ");
+          currentAgentMsg.appendChild(c);
+        }
+        break;
+      case "audio_chunk":
+        pendingChunkMeta = m;
+        break;
+      case "audio_end":
+        if (play && play.replyId === m.reply_id) play.done = true;
+        break;
+      case "stop_playback":
+        stopPlayback(false);
+        break;
+      case "barge_in_ack":
+        if (m.active) {
+          stopPlayback(false);
+          const msg = document.querySelector(`.msg.agent[data-reply-id="${m.reply_id}"]`) || currentAgentMsg;
+          if (msg) {
+            msg.querySelector(".txt").innerHTML = esc(m.heard_prefix) + (m.heard_prefix ? " " : "") + `<span class="cut">${esc(m.cut_off_suffix)}</span>`;
+            const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "interrupted";
+            msg.querySelector(".who").appendChild(tag);
+          }
+          addSys(`✋ Barge-in (${esc(m.source)}): stopped in <b>${fmtMs(m.stop_latency_ms)}</b> after ${fmtMs(m.played_ms)} played. Heard: “${esc(m.heard_prefix || "(nothing yet)")}”`, "banner bi");
+        }
+        break;
+      case "tool_confirmation": {
+        const c = m.confirmation;
+        const items = Array.isArray(c) ? c : [c];
+        for (const it of items) {
+          if (!it) continue;
+          const name = it.tool || it.tool_name || "tool";
+          const detail = it.detail || it.prompt || it.confirmation_prompt || (it.result ? JSON.stringify(it.result) : "") || (it.args ? JSON.stringify(it.args) : "");
+          const st = it.status ? ` · ${esc(it.status)}` : (it.requires_confirmation ? " · needs confirmation" : "");
+          addSys(`🛠 <b>${esc(name)}</b>${st} ${esc(detail)}`, "banner");
+        }
+        break; }
+      case "latency_metrics": updateLatency(m.metrics || {}); break;
+      case "inspector_state": renderInspector(m.state || {}); break;
+      case "memory_update": if (m.memory && (m.memory.active || m.memory.facts)) renderMemory(m.memory); break;
+      case "rag_hits": renderRag(m.hits || [], m.speculative); break;
+      case "settings":
+        if ("memory_enabled" in m) $("memToggle").checked = !!m.memory_enabled;
+        if ("rag_enabled" in m) $("ragToggle").checked = !!m.rag_enabled;
+        break;
+      case "call_summary": {
+        setCallUi(false); stopPlayback(false);
+        const s = m.summary || {};
+        addSys("📴 Call ended · " + esc(s.summary || JSON.stringify(s)));
+        break; }
+      case "error": addSys("⚠ " + esc(m.message)); break;
+    }
+  }
+
+  function updateLatency(x) {
+    const set = (id, v) => { if (v !== undefined && v !== null) $(id).textContent = fmtMs(v); };
+    set("m_ttfa", x.ttfa_ms); set("m_vad", x.vad_endpoint_ms); set("m_stt", x.stt_ms);
+    set("m_mem", x.memory_rag_ms); set("m_llm", x.llm_ms); set("m_tts", x.tts_first_chunk_ms);
+    set("m_bi", x.barge_in_stop_ms);
+  }
+
+  // ------------------------------------------------------------ inspector rendering
+  function factHtml(f, all) {
+    const status = f.status || "active";
+    const key = f.key || f.category || "fact";
+    let link = "";
+    if (f.superseded_by) {
+      const nf = (all || []).find((x) => (x.id || x.fact_id) === f.superseded_by);
+      link = ` · <span class="link">→ replaced by ${esc(nf ? nf.value : f.superseded_by)}</span>`;
+    }
+    if (f.supersedes) link += ` · <span class="link">supersedes ${esc(f.supersedes)}</span>`;
+    if (f.cancel_reason) link += ` · ${esc(f.cancel_reason)}`;
+    const when = f.recorded_at || f.updated_at || f.created_at || "";
+    return `<div class="fact ${esc(status)}"><div class="key">${esc(key)}<span class="status ${esc(status)}">${esc(status)}</span></div>
+      <div class="val">${esc(f.value)}</div><div class="meta">${esc(f.source || f.source_call_id || "")} ${esc(when)}${link}</div></div>`;
+  }
+  function renderMemory(mem) {
+    let active = mem.active, hist = mem.superseded, all = mem.facts;
+    if (!all && Array.isArray(mem)) all = mem;
+    if (!all) all = [].concat(active || [], hist || []);
+    if (!active) active = all.filter((f) => (f.status || "active") === "active");
+    if (!hist) hist = all.filter((f) => (f.status || "active") !== "active");
+    $("factsActive").innerHTML = active.length ? active.map((f) => factHtml(f, all)).join("") : '<div class="empty">No active facts.</div>';
+    $("factsHistory").innerHTML = hist.length ? hist.slice().reverse().map((f) => factHtml(f, all)).join("") : '<div class="empty">Nothing superseded yet.</div>';
+  }
+  function renderRag(hits, speculative) {
+    if (!hits.length) { $("ragHits").innerHTML = '<div class="empty">No RAG passages for the last turn' + ($("ragToggle").checked ? "." : " (RAG is OFF).") + '</div>'; return; }
+    $("ragHits").innerHTML = (speculative ? '<div class="muted" style="font-size:11px;margin-bottom:6px">speculative prefetch from partial transcript</div>' : "") +
+      hits.map((h) => {
+        const score = h.rrf_score ?? h.score;
+        const scores = [];
+        if (score !== undefined) scores.push(`<span>RRF ${Number(score).toFixed(4)}</span>`);
+        if (h.bm25_rank !== undefined) scores.push(`<span>BM25 #${esc(h.bm25_rank)}</span>`);
+        if (h.vector_rank !== undefined) scores.push(`<span>vector #${esc(h.vector_rank)}</span>`);
+        const cite = h.citation || `[${h.title || h.doc_id}${h.section || h.source_section ? " > " + (h.section || h.source_section) : ""}]`;
+        return `<div class="hit"><div class="t">${esc(h.title || h.doc_id)}</div><div class="s">${esc(h.section || h.source_section || "")}</div>
+          <div>${esc(h.text)}</div><div class="scores">${scores.join("")}</div><div class="cite">${esc(cite)}</div></div>`;
+      }).join("");
+  }
+  function renderInspector(s) {
+    if (s.memory) renderMemory(s.memory);
+    else if (s.memory_facts || s.facts) renderMemory({ facts: s.memory_facts || s.facts });
+    if (s.rag_hits) renderRag(s.rag_hits, false);
+    if (typeof s.memory_enabled === "boolean") { $("memToggle").checked = s.memory_enabled; $("memState").textContent = s.memory_enabled ? "" : "(baseline: no memory)"; }
+    if (typeof s.rag_enabled === "boolean") { $("ragToggle").checked = s.rag_enabled; $("ragState").textContent = s.rag_enabled ? "" : "(off)"; }
+    const eps = s.episodes || s.call_history || [];
+    $("episodes").innerHTML = eps.length ? eps.map((e) => `<div class="card" style="margin-top:6px"><div class="k">${esc(e.call_id || "")} · ${esc(e.when || e.started_at || "")}</div><div>${esc(e.summary || "")}</div></div>`).join("") : '<div class="empty">No calls yet.</div>';
+    let prefs = s.preferences || [];
+    if (!Array.isArray(prefs)) prefs = Object.entries(prefs).map(([k, v]) => ({ key: k, value: v }));
+    $("prefs").innerHTML = prefs.length ? prefs.map((p) => `<div class="card" style="margin-top:6px"><div class="k">${esc(p.key || p.name || "preference")}</div><div class="v">${esc(p.value)}</div></div>`).join("") : '<div class="empty">No preferences learned yet.</div>';
+    if (s.load) renderLoadCard(s.load, s.driver);
+  }
+  function renderLoadCard(load, driver) {
+    if (!load) return;
+    const rows = [];
+    if (driver) rows.push(["Driver", `${driver.name || ""} (${driver.driver_id || ""})`]);
+    const map = { load_id: "Load", origin: "From", destination: "To", facility: "Facility", facility_id: "Facility", appointment: "Appointment", appointment_time: "Appointment", eta: "ETA", current_eta: "ETA", status: "Status", commodity: "Commodity", equipment_type: "Equipment" };
+    for (const [k, label] of Object.entries(map)) if (load[k] !== undefined && load[k] !== null && load[k] !== "") rows.push([label, load[k]]);
+    $("loadCard").innerHTML = `<div class="kv">${rows.map(([a, b]) => `<span>${esc(a)}</span><span>${esc(b)}</span>`).join("")}</div>`;
+  }
+
+  // ------------------------------------------------------------ data loading
+  async function loadDirectory() {
+    const [d, l, r] = await Promise.all([fetch("/api/drivers").then((x) => x.json()), fetch("/api/loads").then((x) => x.json()), fetch("/readyz").then((x) => x.json())]);
+    drivers = d.drivers || []; loads = l.loads || [];
+    $("engineBadge").textContent = "engine: " + r.engine; $("vadBadge").textContent = "vad: " + r.vad;
+    $("driverSel").innerHTML = drivers.map((x) => `<option value="${esc(x.driver_id)}">${esc(x.name || x.driver_id)} · ${esc(x.driver_id)}${x.carrier ? " · " + esc(x.carrier) : ""}</option>`).join("");
+    driverId = drivers[0] ? drivers[0].driver_id : "D-101";
+    fillLoads();
+  }
+  function fillLoads() {
+    const did = $("driverSel").value || driverId;
+    const mine = loads.filter((x) => !x.driver_id || x.driver_id === did);
+    $("loadSel").innerHTML = mine.map((x) => `<option value="${esc(x.load_id)}">${esc(x.load_id)} · ${esc(x.origin || "")} → ${esc(x.destination || "")}</option>`).join("") || "<option>No active load</option>";
+    const ld = mine[0]; const dr = drivers.find((x) => x.driver_id === did);
+    if (ld) renderLoadCard(ld, dr);
+  }
+  async function refreshInspector() {
+    try { const r = await fetch(`/api/inspector/${encodeURIComponent($("driverSel").value || driverId)}`); const j = await r.json(); renderInspector(j.state || {}); } catch (e) {}
+  }
+
+  // ------------------------------------------------------------ call controls
+  function setCallUi(on) {
+    inCall = on;
+    $("startBtn").disabled = on; $("hangBtn").disabled = !on; $("micBtn").disabled = !on;
+    $("driverSel").disabled = on;
+    if (on) { callStart = Date.now(); timerInt = setInterval(() => { const s = Math.floor((Date.now() - callStart) / 1000); $("callTimer").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }, 500); }
+    else { clearInterval(timerInt); setVad("idle", "idle"); if (micOn) disableMic(); }
+  }
+  $("startBtn").onclick = async () => {
+    ensurePlayCtx();
+    $("transcript").innerHTML = "";
+    await connect($("driverSel").value);
+    send({ type: "set_voice", voice: $("voiceSel").value });
+    send({ type: "start_call", voice: $("voiceSel").value });
+  };
+  $("hangBtn").onclick = () => { send({ type: "end_call" }); stopPlayback(false); };
+  $("micBtn").onclick = () => enableMic();
+  $("interruptBtn").onclick = () => interrupt("button");
+  $("driverSel").onchange = () => { fillLoads(); refreshInspector(); };
+  $("textForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const text = $("textInput").value.trim(); if (!text) return;
+    $("textInput").value = "";
+    await sendText(text);
+  };
+  async function sendText(text) {
+    ensurePlayCtx();
+    if (!ws || ws.readyState !== 1) await connect($("driverSel").value);
+    if (agentAudible) interrupt("text");
+    send({ type: "text_utterance", text });
+    if (!inCall) setCallUi(true);
+  }
+  $("presets").innerHTML = PRESETS.map((p) => `<button type="button">${esc(p)}</button>`).join("");
+  [...$("presets").children].forEach((b, i) => (b.onclick = () => sendText(PRESETS[i])));
+  $("memToggle").onchange = async (e) => { if (!ws || ws.readyState !== 1) await connect($("driverSel").value); send({ type: "toggle_memory", enabled: e.target.checked }); };
+  $("ragToggle").onchange = async (e) => { if (!ws || ws.readyState !== 1) await connect($("driverSel").value); send({ type: "toggle_rag", enabled: e.target.checked }); };
+  document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach((x) => x.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
+    b.classList.add("active"); $("tab-" + b.dataset.tab).classList.add("active");
+  }));
+  $("kbBtn").onclick = async () => {
+    const f = $("kbFile").files[0]; if (!f) { $("kbMsg").textContent = "choose a file first"; return; }
+    const fd = new FormData(); fd.append("file", f);
+    const r = await fetch("/api/kb/upload", { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({}));
+    $("kbMsg").textContent = r.ok ? `ingested ${j.title}` : (j.detail || "upload failed");
+  };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && agentAudible) interrupt("key"); });
+
+  loadDirectory().then(refreshInspector).catch((e) => addSys("Could not load directory: " + esc(e.message)));
+})();
+</script>
+</body>
+</html>

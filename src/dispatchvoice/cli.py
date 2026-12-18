@@ -1,4 +1,4 @@
-"""Command line: `dispatchvoice demo`, `dispatchvoice chat`, `dispatchvoice seed`, `dispatchvoice inspect`."""
+"""Command line: `dispatchvoice demo`, `chat`, `seed`, `inspect`, `serve`."""
 
 from __future__ import annotations
 
@@ -121,6 +121,10 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("chat", help="interactive text chat", parents=[common])
     c.add_argument("--driver")
     c.add_argument("--load")
+    sv = sub.add_parser("serve", help="run the browser voice console (FastAPI + WebSocket)")
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8000)
+    sv.add_argument("--reload", action="store_true")
     sub.add_parser("seed", help="reset and reseed the database", parents=[common])
     i = sub.add_parser("inspect", help="print memory inspector JSON for a driver", parents=[common])
     i.add_argument("driver")
@@ -133,6 +137,14 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(_demo(args))
     elif cmd == "chat":
         asyncio.run(_chat(args))
+    elif cmd == "serve":
+        try:
+            import uvicorn
+        except ImportError:
+            print("serve needs the web extras: pip install 'dispatchvoice[voice]'", file=sys.stderr)
+            return 1
+        print(f"DispatchVoice console: http://{args.host}:{args.port}/  (also /ui)")
+        uvicorn.run("dispatchvoice.web.server:app", host=args.host, port=args.port, reload=args.reload)
     elif cmd == "seed":
         DispatchVoiceEngine(args.db, "mock", reset=True)
         print(f"Seeded {args.db}")

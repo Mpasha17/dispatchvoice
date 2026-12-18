@@ -17,7 +17,7 @@ uv venv .venv && uv pip install --python .venv/bin/python -e '.[dev]'
 
 LLM backends: `--llm mock` (default, zero keys), `--llm gemini` (gemini-3.1-flash-lite),
 `--llm groq` (llama-3.3-70b-versatile), `--llm auto`. Keys are read from `GEMINI_API_KEY` /
-`GROQ_API_KEY`, or from `/home/box/.secrets/crashlab.env` if unset. Keys are never logged.
+`GROQ_API_KEY` environment variables, or from a local `.env` file if unset. Keys are never logged.
 With a remote LLM, the deterministic policy still decides tools and confirmations; the LLM only
 rewords non-confirmation replies, and any LLM error falls back to the deterministic reply.
 

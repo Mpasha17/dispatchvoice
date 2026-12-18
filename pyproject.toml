@@ -12,7 +12,21 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5"]
+voice = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "python-multipart>=0.0.9",
+  "websockets>=12",
+  "edge-tts>=6.1",
+  "onnxruntime>=1.17",
+]
+local = [
+  "faster-whisper>=1.0",
+  "silero-vad>=5.1",
+]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5", "mypy>=1.8",
+  "fastapi>=0.110", "uvicorn[standard]>=0.29", "python-multipart>=0.0.9",
+  "websockets>=12", "edge-tts>=6.1", "onnxruntime>=1.17"]
 
 [project.scripts]
 dispatchvoice = "dispatchvoice.cli:main"
