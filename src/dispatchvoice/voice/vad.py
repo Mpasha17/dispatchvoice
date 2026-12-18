@@ -45,17 +45,18 @@ def _find_silero_model() -> str | None:
         return env
     candidates: list[Path] = []
     try:
-        import silero_vad  # type: ignore
-
-        data = Path(silero_vad.__file__).parent / "data"
-        candidates += [data / "silero_vad.onnx", data / "silero_vad_16k_op15.onnx"]
-    except Exception:  # pragma: no cover - optional package
-        pass
-    try:
         import faster_whisper  # type: ignore
 
         candidates.append(Path(faster_whisper.__file__).parent / "assets" / "silero_vad_v6.onnx")
     except Exception:  # pragma: no cover
+        pass
+    try:
+        import silero_vad  # type: ignore
+
+        data = Path(silero_vad.__file__).parent / "data"
+        # v5/v6 models (state input) first; older v4 exports (h/c inputs) are supported as a fallback
+        candidates += [data / "silero_vad_16k_op15.onnx", data / "silero_vad.onnx"]
+    except Exception:  # pragma: no cover - optional package
         pass
     for c in candidates:
         if c.is_file():
@@ -86,18 +87,41 @@ class SileroOnnxVAD:
         self.session = ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
         self.model_path = path
         self._inputs = {i.name for i in self.session.get_inputs()}
-        if "input" not in self._inputs or "state" not in self._inputs:
+        if "input" in self._inputs and "state" in self._inputs:
+            self._legacy = False
+        elif {"input", "h", "c"} <= self._inputs:
+            self._legacy = True  # export with separate h/c LSTM state (v4, or faster-whisper's v6 asset)
+            shapes = {i.name: i.shape for i in self.session.get_inputs()}
+            self._hc_dim = shapes["h"][2] if isinstance(shapes["h"][2], int) else 64
+            self._hc_layers = shapes["h"][0] if isinstance(shapes["h"][0], int) else 2
+            width = shapes["input"][1] if len(shapes["input"]) > 1 else None
+            self._legacy_context = width == FRAME_SAMPLES + self.CONTEXT
+        else:
             raise RuntimeError(f"unsupported Silero ONNX signature: {sorted(self._inputs)}")
         self.reset()
 
     def reset(self) -> None:
         self._state = np.zeros((2, 1, 128), dtype=np.float32)
+        dims = (getattr(self, "_hc_layers", 2), 1, getattr(self, "_hc_dim", 64))
+        self._h = np.zeros(dims, dtype=np.float32)
+        self._c = np.zeros(dims, dtype=np.float32)
         self._context = np.zeros((1, self.CONTEXT), dtype=np.float32)
 
     def process(self, frame: np.ndarray) -> float:
         x = np.asarray(frame, dtype=np.float32).reshape(1, -1)
         if x.shape[1] != FRAME_SAMPLES:
             raise ValueError(f"expected {FRAME_SAMPLES} samples, got {x.shape[1]}")
+        if self._legacy:
+            xin = np.concatenate([self._context, x], axis=1) if self._legacy_context else x
+            feed = {"input": xin, "h": self._h, "c": self._c}
+            if "sr" in self._inputs:
+                feed["sr"] = np.array(SAMPLE_RATE, dtype=np.int64)
+            out, h, c = self.session.run(None, feed)
+            self._h = np.asarray(h, dtype=np.float32)
+            self._c = np.asarray(c, dtype=np.float32)
+            if self._legacy_context:
+                self._context = xin[:, -self.CONTEXT :]
+            return float(np.asarray(out).reshape(-1)[0])
         inp = np.concatenate([self._context, x], axis=1)
         feed = {"input": inp, "state": self._state}
         if "sr" in self._inputs:
