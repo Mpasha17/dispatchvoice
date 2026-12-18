@@ -57,22 +57,24 @@ deterministic reply on any error.
 ## Architecture
 
 ```mermaid
-flowchart LR
-    MIC[Driver mic<br/>road / dock noise] -->|16 kHz PCM| VAD[Silero ONNX VAD<br/>+ endpointing]
-    VAD -->|partial transcript| PRE[Speculative prefetch<br/>memory + hybrid RAG]
-    VAD -->|end of turn| STT[STT<br/>faster-whisper / Groq]
-    STT --> S[DispatchSession]
-    PRE -.cached.-> S
-    S --> WM[Working memory<br/>heard vs cut-off]
-    S --> MEM[(Temporal memory<br/>episodic / semantic / procedural)]
-    S --> RAG[(Hybrid RAG<br/>BM25 + LSA, RRF)]
-    S --> TOOLS[Tools with<br/>spoken confirmation]
-    MEM --- DB[(SQLite TMS)]
-    TOOLS --- DB
-    S --> TTS[Streaming TTS<br/>sentence chunks]
-    TTS --> SPK[Driver speaker]
-    VAD -->|driver talks over agent| BI[Barge-in<br/>stop playback]
-    BI --> WM
+flowchart TD
+    MIC["Driver Mic / Noisy Audio"] --> VAD["Silero VAD + STT<br/>(faster-whisper / Groq)"]
+    VAD -->|"partial transcript"| PRE["Speculative Prefetch<br/>(runs while driver talks)"]
+    VAD -->|"final turn"| AGENT["DispatchSession<br/>(Agent + Spoken Tool Confirmations)"]
+    PRE --> MEM
+    PRE --> RAG
+
+    subgraph CTX["Memory & Knowledge"]
+        MEM[("4-Tier Temporal Memory<br/>Working · Episodic · Semantic · Procedural")]
+        RAG[("Hybrid RAG<br/>BM25 + Dense over Facility & Policy Docs")]
+    end
+
+    MEM <--> AGENT
+    RAG --> AGENT
+    AGENT --> TMS[("SQLite TMS<br/>Loads · ETAs · Detention · Alerts")]
+    AGENT --> TTS["Streaming TTS<br/>(edge-tts sentence chunks)"]
+    TTS -->|"driver talks over agent"| BI["Barge-In Handler<br/>Stops playback & logs heard vs cut-off"]
+    BI --> MEM
 ```
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/MEMORY_DESIGN.md](docs/MEMORY_DESIGN.md), [docs/EVAL.md](docs/EVAL.md).
