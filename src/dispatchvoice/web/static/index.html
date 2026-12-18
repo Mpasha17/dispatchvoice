@@ -507,7 +507,7 @@
         for (const it of items) {
           if (!it) continue;
           const name = it.tool || it.tool_name || "tool";
-          const detail = it.detail || it.prompt || it.confirmation_prompt || (it.result ? JSON.stringify(it.result) : "") || (it.args ? JSON.stringify(it.args) : "");
+          const detail = it.detail || it.prompt || it.confirmation_prompt || (it.result && typeof it.result === "object" ? Object.entries(it.result).filter(([k]) => !/fact|idempot|call_id|turn_id/.test(k)).map(([k, v]) => `${k.replace(/_/g, " ")}: ${Array.isArray(v) ? v.length : v}`).join(", ") : (it.result || "")) || (it.args ? JSON.stringify(it.args) : "");
           const st = it.status ? ` · ${esc(it.status)}` : (it.requires_confirmation ? " · needs confirmation" : "");
           addSys(`🛠 <b>${esc(name)}</b>${st} ${esc(detail)}`, "banner");
         }
@@ -607,7 +607,9 @@
   }
   function fillLoads() {
     const did = $("driverSel").value || driverId;
-    const mine = loads.filter((x) => !x.driver_id || x.driver_id === did);
+    const rank = { at_facility: 0, loading: 0, in_transit: 1, delayed: 1, dispatched: 2, assigned: 2 };
+    const mine = loads.filter((x) => !x.driver_id || x.driver_id === did)
+      .sort((a, b) => (rank[a.status] ?? 3) - (rank[b.status] ?? 3));
     $("loadSel").innerHTML = mine.map((x) => `<option value="${esc(x.load_id)}">${esc(x.load_id)} · ${esc(x.origin || "")} → ${esc(x.destination || "")}</option>`).join("") || "<option>No active load</option>";
     const ld = mine[0]; const dr = drivers.find((x) => x.driver_id === did);
     if (ld) renderLoadCard(ld, dr);

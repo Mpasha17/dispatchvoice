@@ -91,6 +91,10 @@ def _from_match(m: re.Match) -> str | None:
 def find_times(text: str) -> list[tuple[str, int, int]]:
     """Find time expressions; returns (normalized, start, end). Filters bare integers that are not plausible times."""
     out = []
+    # Whisper often writes spoken times as "3 45 PM", "215pm", "5-15 pm" or "4.3pm"
+    text = re.sub(r"\b(\d{1,2})[ -]([0-5]\d)\s*(a\.?m\.?|p\.?m\.?)\b", r"\1:\2 \3", text, flags=re.I)
+    text = re.sub(r"\b(\d)([0-5]\d)\s*(a\.?m\.?|p\.?m\.?)\b", r"\1:\2 \3", text, flags=re.I)
+    text = re.sub(r"\b(\d{1,2})\.(\d)\s*(a\.?m\.?|p\.?m\.?)\b", r"\1:\g<2>0 \3", text, flags=re.I)
     cleaned = re.sub(r"\bLD[-\s]?\d+\b", lambda m: " " * len(m.group(0)), text, flags=re.I)
     cleaned = re.sub(r"\b(?:dock|door|gate)\s*#?\s*\d+\b", lambda m: " " * len(m.group(0)), cleaned, flags=re.I)
     cleaned = re.sub(
