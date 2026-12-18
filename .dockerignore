@@ -1,0 +1,11 @@
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+reports
+eval_data/generated_audio
+.git
+.env
+*.env

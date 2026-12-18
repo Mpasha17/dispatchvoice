@@ -638,10 +638,10 @@ class DispatchSession:
                     f"Want me to log {minutes} minutes of detention on {load_id}? "
                     f"That's {billable} billable minutes after the 2 hours free."
                 )
-                res, pend = self.tools.propose("log_detention", args, prompt, wm.call_id)
+                res, new_pend = self.tools.propose("log_detention", args, prompt, wm.call_id)
                 tools.append(res)
-                if pend:
-                    wm.pending_confirmation = pend
+                if new_pend:
+                    wm.pending_confirmation = new_pend
                     return prompt, tools, "log_detention", None
                 return (
                     (
@@ -681,14 +681,14 @@ class DispatchSession:
             if when is None and load:
                 when = load.appointment_time
             prompt = f"Want me to request a dock reschedule for {load_id} to {when}?"
-            res, pend = self.tools.propose(
+            res, new_pend = self.tools.propose(
                 "request_dock_reschedule",
                 {"load_id": load_id, "requested_time": when, "reason": text[:160]},
                 prompt,
                 wm.call_id,
             )
             tools.append(res)
-            wm.pending_confirmation = pend
+            wm.pending_confirmation = new_pend
             return prompt, tools, "request_dock_reschedule", None
 
         # 6) notify shipper ------------------------------------------------------------------------
@@ -699,9 +699,9 @@ class DispatchSession:
                 eta = cur.value if cur else (load.current_eta if load else None)
             msg = f"Driver update on {load_id}: new ETA {eta}." if eta else f"Driver update on {load_id}."
             prompt = f"Want me to alert {shipper} with the new {eta} ETA?" if eta else f"Want me to alert {shipper} about {load_id}?"
-            res, pend = self.tools.propose("notify_shipper", {"load_id": load_id, "message": msg}, prompt, wm.call_id)
+            res, new_pend = self.tools.propose("notify_shipper", {"load_id": load_id, "message": msg}, prompt, wm.call_id)
             tools.append(res)
-            wm.pending_confirmation = pend
+            wm.pending_confirmation = new_pend
             return prompt, tools, "notify_shipper", None
 
         # 8b) confirmation delivery preference ---------------------------------------------------------
@@ -747,10 +747,10 @@ class DispatchSession:
             cur = mem_current("eta", "eta")
             if cur:
                 reply = f"I have your ETA for {load_id} as {cur.value}."
-                delay = mem_current("delay", "delay_reason")
-                if delay and not concise:
-                    reply += f" You mentioned {delay.value} earlier."
-                    return reply, tools, "eta_query", [cur, delay]
+                delay_fact = mem_current("delay", "delay_reason")
+                if delay_fact and not concise:
+                    reply += f" You mentioned {delay_fact.value} earlier."
+                    return reply, tools, "eta_query", [cur, delay_fact]
                 return reply, tools, "eta_query", [cur]
             if load:
                 return (

@@ -1,4 +1,4 @@
-"""Command line: `dispatchvoice demo`, `chat`, `seed`, `inspect`, `serve`."""
+"""Command line: `dispatchvoice demo`, `chat`, `seed`, `inspect`, `serve`, `eval`."""
 
 from __future__ import annotations
 
@@ -125,10 +125,20 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)
     sv.add_argument("--reload", action="store_true")
+    sub.add_parser(
+        "eval",
+        help="run the simulated-caller benchmark (options: python -m dispatchvoice.eval --help)",
+        add_help=False,
+    )
     sub.add_parser("seed", help="reset and reseed the database", parents=[common])
     i = sub.add_parser("inspect", help="print memory inspector JSON for a driver", parents=[common])
     i.add_argument("driver")
     i.add_argument("--load")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "eval":
+        from dispatchvoice.eval.runner import main as eval_main
+
+        return int(eval_main(argv[1:]) or 0)
     args = p.parse_args(argv)
     cmd = args.cmd or "demo"
     if cmd == "demo":

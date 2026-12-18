@@ -174,7 +174,8 @@ def _strip_ids(query: str) -> str:
 def split_sections(text: str) -> list[tuple[str, str]]:
     """Split markdown into (section_title, body) by headings."""
     sections: list[tuple[str, str]] = []
-    cur_title, cur = "Overview", []
+    cur_title: str = "Overview"
+    cur: list[str] = []
     for line in text.splitlines():
         m = re.match(r"^#{1,3}\s+(.*)", line)
         if m:

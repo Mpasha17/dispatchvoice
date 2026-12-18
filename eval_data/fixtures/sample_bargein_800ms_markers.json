@@ -1,0 +1,10 @@
+{
+  "type": "barge_in",
+  "barge_in_at_ms": 800,
+  "barge_in_sample": 12800,
+  "agent_duration_ms": 6260,
+  "driver_onset_detected_ms": 910,
+  "agent_text": "Your dock door is 14, and the lumper fee is 150 dollars, reimbursed with a receipt.",
+  "driver_text": "Hold on, which door?",
+  "sample_rate": 16000
+}

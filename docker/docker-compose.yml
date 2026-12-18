@@ -1,0 +1,26 @@
+services:
+  dispatchvoice:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: dispatchvoice:local
+    ports:
+      - "8000:8000"
+    environment:
+      # Defaults run fully offline (mock STT + local TTS). Set GROQ_API_KEY and
+      # DISPATCHVOICE_STT=groq for cloud Whisper; DISPATCHVOICE_TTS=edge for neural TTS.
+      DISPATCHVOICE_STT: ${DISPATCHVOICE_STT:-mock}
+      DISPATCHVOICE_TTS: ${DISPATCHVOICE_TTS:-local}
+      DISPATCHVOICE_LLM: ${DISPATCHVOICE_LLM:-mock}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    volumes:
+      - dv-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  dv-data:

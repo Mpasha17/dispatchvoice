@@ -349,7 +349,9 @@ def create_app(
         await pipe.text_turn(req.text)
         await pipe.wait_for_reply()
         reply = next((e["text"] for e in reversed(events) if e.get("type") == "agent_reply"), "")
-        latency = next((e["metrics"] for e in reversed(events) if e.get("type") == "latency_metrics"), {})
+        latency: dict[str, Any] = next(
+            (e["metrics"] for e in reversed(events) if e.get("type") == "latency_metrics"), {}
+        )
         st = await call_session(session, "get_inspector_state", default={})
         if hasattr(st, "model_dump"):
             st = st.model_dump(mode="json")

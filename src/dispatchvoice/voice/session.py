@@ -372,7 +372,7 @@ class StubDispatchSession:
                 scored.append((len(overlap), doc, sorted(overlap)))
         scored.sort(key=lambda x: -x[0])
         hits = []
-        for rank, (score, doc, overlap) in enumerate(scored[:k], start=1):
+        for rank, (score, doc, matched) in enumerate(scored[:k], start=1):
             hits.append(
                 {
                     "doc_id": doc["doc_id"],
@@ -382,7 +382,7 @@ class StubDispatchSession:
                     "rrf_score": round(1.0 / (60 + rank) + 0.001 * score, 5),
                     "bm25_rank": rank,
                     "vector_rank": rank,
-                    "matched_terms": overlap,
+                    "matched_terms": matched,
                     "citation": f"[{doc['title']} > {doc['section']}]",
                 }
             )

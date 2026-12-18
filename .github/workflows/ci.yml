@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system deps
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" fastapi "uvicorn[standard]" python-multipart edge-tts httpx mypy
+      - name: Ruff
+        run: ruff check .
+      - name: Mypy
+        run: mypy src/dispatchvoice/eval
+      - name: Pytest
+        run: pytest -q
+      - name: Deterministic eval benchmark gate
+        run: python -m dispatchvoice.eval --mode text --target auto --llm mock --gate --out reports/eval
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: reports/eval
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f docker/Dockerfile -t dispatchvoice:ci .
+      - name: Run container
+        run: |
+          docker run -d --name dv -p 8000:8000 -e DISPATCHVOICE_STT=mock -e DISPATCHVOICE_TTS=local dispatchvoice:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/readyz; then break; fi
+            sleep 2
+          done
+      - name: Smoke test /readyz, /api/loads and UI
+        run: |
+          curl -fsS http://127.0.0.1:8000/readyz | tee /tmp/readyz.json
+          grep -q '"status"' /tmp/readyz.json
+          curl -fsS http://127.0.0.1:8000/api/loads | tee /tmp/loads.json
+          grep -q 'loads' /tmp/loads.json
+          code=$(curl -s -o /tmp/ui.html -w '%{http_code}' http://127.0.0.1:8000/ui)
+          if [ "$code" != "200" ]; then curl -fsS -o /tmp/ui.html http://127.0.0.1:8000/; fi
+          grep -qi '<html' /tmp/ui.html
+          test "$(docker inspect -f '{{.Config.User}}' dv)" = "dv"
+      - name: Container eval gate
+        run: docker exec dv python -m dispatchvoice.eval --mode text --target auto --gate --out /tmp/eval
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs dv
